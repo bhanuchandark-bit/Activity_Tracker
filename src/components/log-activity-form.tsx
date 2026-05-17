@@ -36,7 +36,7 @@ import {
   type LogFormValues,
 } from "@/config/log-schema";
 import { cn } from "@/lib/utils";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 type FormState = ReturnType<typeof emptyLogFormDefaults>;
@@ -135,6 +135,18 @@ export function LogActivityForm({ disabled, onSaved }: LogActivityFormProps) {
   const [form, setForm] = useState<FormState>(emptyLogFormDefaults);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
+  /** Avoid SSR (UTC) leaking into datetime-local `max` / default value. */
+  const [maxLoggedAt, setMaxLoggedAt] = useState<string | undefined>();
+  const syncedClientTime = useRef(false);
+
+  useEffect(() => {
+    const now = nowForDatetimeLocal();
+    setMaxLoggedAt(now);
+    if (!syncedClientTime.current) {
+      syncedClientTime.current = true;
+      setForm((prev) => ({ ...prev, loggedAt: now }));
+    }
+  }, []);
 
   const set = useCallback(<K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -208,7 +220,7 @@ export function LogActivityForm({ disabled, onSaved }: LogActivityFormProps) {
               onChange={(e) => set("loggedAt", e.target.value)}
               disabled={busy}
               className="min-h-12 text-base"
-              max={nowForDatetimeLocal()}
+              max={maxLoggedAt}
             />
             <p className="text-muted-foreground text-xs">
               Defaults to now. You can pick an earlier date and time.
