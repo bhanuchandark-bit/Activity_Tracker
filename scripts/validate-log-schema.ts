@@ -5,9 +5,11 @@ import {
   formatLogActionDisplay,
   formatLogEntrySummary,
   formatLogTime,
+  isLoggedAtInFuture,
   logFormSchema,
   logFormToEntry,
   nowForDatetimeLocal,
+  parseLoggedAtInstant,
 } from "../src/config/log-schema";
 
 let passed = 0;
@@ -129,6 +131,24 @@ assert("Past datetime allowed", logFormSchema.safeParse({
   action: "Sleep",
   category: "Wakeup",
 }).success);
+
+// datetime-local wall clock must not be parsed as UTC on the server (IST = UTC+5:30)
+const istOffset = -330;
+const wallNow = nowForDatetimeLocal();
+assert(
+  "IST wall-clock now is not in the future (UTC server simulation)",
+  !isLoggedAtInFuture(wallNow, istOffset)
+);
+const twoMinutesAgo = new Date(Date.now() - 2 * 60_000);
+const wallPast = nowForDatetimeLocal(twoMinutesAgo);
+assert(
+  "IST wall-clock 2 min ago allowed under UTC offset",
+  !isLoggedAtInFuture(wallPast, istOffset)
+);
+assert(
+  "parseLoggedAtInstant uses client offset, not host TZ",
+  parseLoggedAtInstant(wallPast, istOffset) < Date.now()
+);
 
 // --- display helpers ---
 const sleepEntry = {

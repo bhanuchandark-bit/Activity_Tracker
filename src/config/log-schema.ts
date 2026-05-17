@@ -50,33 +50,99 @@ export const POTI_CONSISTENCY = ["Hard", "Soft", "Loose", "Watery"] as const;
 export const POTI_COMPLETION = ["Fully", "Partially"] as const;
 export const YES_NO = ["Yes", "No"] as const;
 
-function parseLoggedAt(v: string): Date {
-  const normalized = v.trim().includes("T") ? v.trim() : v.trim().replace(" ", "T");
-  return new Date(normalized);
+const DATETIME_LOCAL_RE =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
+
+/** Parts from `datetime-local` (YYYY-MM-DDTHH:mm), no timezone. */
+export function parseDatetimeLocal(v: string): {
+  year: number;
+  month: number;
+  day: number;
+  hours: number;
+  minutes: number;
+} | null {
+  const normalized = v.trim().includes("T")
+    ? v.trim()
+    : v.trim().replace(" ", "T");
+  const m = DATETIME_LOCAL_RE.exec(normalized);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const hours = Number(m[4]);
+  const minutes = Number(m[5]);
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hours > 23 ||
+    minutes > 59
+  ) {
+    return null;
+  }
+  return { year, month, day, hours, minutes };
 }
 
-const loggedAtSchema = z
-  .string()
-  .min(1, "Date & time is required")
-  .refine((v) => !Number.isNaN(parseLoggedAt(v).getTime()), {
-    message: "Invalid date & time",
-  })
-  .refine((v) => parseLoggedAt(v).getTime() <= Date.now(), {
-    message: "Date & time cannot be in the future",
-  });
+/**
+ * Instant (ms) for a wall-clock `datetime-local` value.
+ * `timezoneOffsetMinutes` matches `Date.getTimezoneOffset()` (e.g. -330 for IST).
+ */
+export function parseLoggedAtInstant(
+  v: string,
+  timezoneOffsetMinutes: number
+): number {
+  const parts = parseDatetimeLocal(v);
+  if (!parts) return NaN;
+  return (
+    Date.UTC(
+      parts.year,
+      parts.month - 1,
+      parts.day,
+      parts.hours,
+      parts.minutes
+    ) +
+    timezoneOffsetMinutes * 60_000
+  );
+}
+
+export function isLoggedAtInFuture(
+  loggedAt: string,
+  timezoneOffsetMinutes = new Date().getTimezoneOffset(),
+  nowMs = Date.now()
+): boolean {
+  const ms = parseLoggedAtInstant(loggedAt, timezoneOffsetMinutes);
+  return Number.isNaN(ms) || ms > nowMs;
+}
+
+function loggedAtSchema(timezoneOffsetMinutes: number) {
+  return z
+    .string()
+    .min(1, "Date & time is required")
+    .refine(
+      (v) => !Number.isNaN(parseLoggedAtInstant(v, timezoneOffsetMinutes)),
+      { message: "Invalid date & time" }
+    )
+    .refine(
+      (v) => !isLoggedAtInFuture(v, timezoneOffsetMinutes),
+      { message: "Date & time cannot be in the future" }
+    );
+}
 
 const categorySchema = z.string().min(1, "Select an option");
 const additionalCommentsSchema = z.string().optional();
 
-export const logFormSchema = z.discriminatedUnion("action", [
+export function buildLogFormSchema(timezoneOffsetMinutes: number) {
+  const loggedAt = loggedAtSchema(timezoneOffsetMinutes);
+  return z.discriminatedUnion("action", [
   z.object({
-    loggedAt: loggedAtSchema,
+    loggedAt: loggedAt,
     action: z.literal("Sleep"),
     category: z.enum(SLEEP_CHIPS, { message: "Select Wakeup or Bed time" }),
     additionalComments: additionalCommentsSchema,
   }),
   z.object({
-    loggedAt: loggedAtSchema,
+    loggedAt: loggedAt,
     action: z.literal("Activity"),
     category: categorySchema,
     durationMinutes: z
@@ -88,14 +154,14 @@ export const logFormSchema = z.discriminatedUnion("action", [
     additionalComments: additionalCommentsSchema,
   }),
   z.object({
-    loggedAt: loggedAtSchema,
+    loggedAt: loggedAt,
     action: z.literal("Food"),
     category: categorySchema,
     foodDescription: z.string().min(1, "What did they have?"),
     additionalComments: additionalCommentsSchema,
   }),
   z.object({
-    loggedAt: loggedAtSchema,
+    loggedAt: loggedAt,
     action: z.literal("Poti"),
     consistency: z.enum(POTI_CONSISTENCY),
     completion: z.enum(POTI_COMPLETION),
@@ -110,7 +176,7 @@ export const logFormSchema = z.discriminatedUnion("action", [
     additionalComments: additionalCommentsSchema,
   }),
   z.object({
-    loggedAt: loggedAtSchema,
+    loggedAt: loggedAt,
     action: z.literal("Health issue"),
     category: z.enum(HEALTH_CHIPS, { message: "Select a health issue" }),
     severity: z
@@ -130,13 +196,17 @@ export const logFormSchema = z.discriminatedUnion("action", [
     additionalComments: additionalCommentsSchema,
   }),
   z.object({
-    loggedAt: loggedAtSchema,
+    loggedAt: loggedAt,
     action: z.literal("Medicine"),
     medicineFor: z.string().min(1, "Medicine for what?"),
     medicineType: z.string().min(1, "Medicine type"),
     additionalComments: additionalCommentsSchema,
   }),
 ]);
+}
+
+/** Client-side schema using the browser's local timezone. */
+export const logFormSchema = buildLogFormSchema(new Date().getTimezoneOffset());
 
 export type LogFormValues = z.infer<typeof logFormSchema>;
 

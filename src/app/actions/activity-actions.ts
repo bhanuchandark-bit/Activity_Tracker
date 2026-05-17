@@ -1,6 +1,10 @@
 "use server";
 
-import { logFormSchema, type LogEntry, type LogFormValues } from "@/config/log-schema";
+import {
+  buildLogFormSchema,
+  type LogEntry,
+  type LogFormValues,
+} from "@/config/log-schema";
 import { auth } from "@/auth";
 import {
   appendLogEntry,
@@ -30,14 +34,15 @@ export async function loadLogsForDate(date: string): Promise<LoadLogsResult> {
 }
 
 export async function submitLogEntry(
-  data: unknown
+  data: unknown,
+  clientTimezoneOffsetMinutes: number
 ): Promise<SubmitLogResult> {
   const session = await auth();
   if (!session?.user?.email) {
     return { ok: false, error: "Not signed in" };
   }
 
-  const parsed = logFormSchema.safeParse(data);
+  const parsed = buildLogFormSchema(clientTimezoneOffsetMinutes).safeParse(data);
   if (!parsed.success) {
     return {
       ok: false,

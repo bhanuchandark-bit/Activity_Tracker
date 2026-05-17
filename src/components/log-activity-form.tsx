@@ -172,7 +172,10 @@ export function LogActivityForm({ disabled, onSaved }: LogActivityFormProps) {
 
     setSaving(true);
     try {
-      const res = await submitLogEntry(parsed.data);
+      const res = await submitLogEntry(
+        parsed.data,
+        new Date().getTimezoneOffset()
+      );
       if (!res.ok) {
         toast.error(res.error);
         return;
